@@ -128,6 +128,7 @@ public:
     void traverse_the_history_by_delta(i32 delta) { HubConnection::the().async_view_traverse_the_history_by_delta(view_id(), delta); }
     bool can_navigate_back() const { return m_state.can_navigate_back; }
     bool can_navigate_forward() const { return m_state.can_navigate_forward; }
+    bool is_tab() const { return m_is_tab; }
     enum class PromptForPath : u8 {
         No,
         Yes,
@@ -292,6 +293,7 @@ protected:
     virtual void remote_layer_changed(Compositing::RemoteLayerHostHandle) { }
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) { release_backing_store_to_page(page_id, bitmap_id); }
     virtual void backing_stores_were_retired() { }
+    virtual void finish_handling_mouse_event(Web::MouseEvent const&, Web::EventResult) { }
 
     void set_page_background_color_to_system_canvas(bool dark) { HubConnection::the().async_view_set_page_background_color_to_system_canvas(view_id(), dark); }
     void set_device_pixel_ratio_and_viewport(double device_pixel_ratio, Web::DevicePixelSize);
@@ -327,6 +329,7 @@ private:
 
     u64 m_view_id { 0 };
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
+    bool m_is_tab { true };
     double m_device_pixel_ratio { 1.0 };
     Optional<u64> m_display_id;
     Optional<SessionTabId> m_session_tab_id;

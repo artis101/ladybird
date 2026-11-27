@@ -68,6 +68,7 @@ add_library(ladybird_impl STATIC
     SiteSettingsPopover.cpp
     StringUtils.cpp
     SuggestionProvider.cpp
+    SwipeNavigation.cpp
     SystemAppearance.cpp
     Tab.cpp
     TabBar.cpp
@@ -172,6 +173,7 @@ if (APPLE)
         PlatformColorsMac.mm
         ScrollbarPreferencesMac.mm
         SpellCheckerMac.mm
+        SwipeNavigationMac.mm
         SystemAppearanceMac.mm
         TranslateIconMac.mm
         WebContentViewAccessibility.mm
@@ -185,6 +187,7 @@ if (APPLE)
         PlatformColorsMac.mm
         SoftwareUpdaterMac.mm
         SpellCheckerMac.mm
+        SwipeNavigationMac.mm
         TranslateIconMac.mm
         TranslatorMac.mm
         WebContentViewAccessibility.mm

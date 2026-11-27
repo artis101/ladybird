@@ -33,6 +33,7 @@ static HashMap<u64, RemoteView*> s_views;
 RemoteView::RemoteView(Optional<u64> view_id, Hub::View::InitialState initial_state)
     : BookmarkStoreObserver(Application::bookmark_store())
     , m_is_private(initial_state.is_private)
+    , m_is_tab(initial_state.is_tab)
     , m_device_pixel_ratio(initial_state.device_pixel_ratio)
     , m_display_id(initial_state.display_id)
 {
@@ -277,11 +278,11 @@ void RemoteView::did_finish_handling_key_event(u64 input_id, Web::KeyEvent event
 
 void RemoteView::did_finish_handling_mouse_event(u64 input_id, Web::MouseEvent event, Web::EventResult result)
 {
-    if (!on_finish_handling_mouse_event)
-        return;
     if (auto browser_data = m_input_in_hub.take(input_id); browser_data.has_value())
         event.browser_data = browser_data.release_value();
-    on_finish_handling_mouse_event(event, result);
+    finish_handling_mouse_event(event, result);
+    if (on_finish_handling_mouse_event)
+        on_finish_handling_mouse_event(event, result);
 }
 
 void RemoteView::did_finish_handling_drag_event(u64 input_id, Web::DragEvent event)

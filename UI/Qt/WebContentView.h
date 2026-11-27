@@ -102,6 +102,7 @@ class CrashReportReviewWidget;
 class PageOverlay;
 class ScreenshotViewer;
 class SelectDropdown;
+class SwipeNavigationController;
 
 struct WebCompatReportCapture {
     WebView::WebCompatReport::Page page;
@@ -222,11 +223,17 @@ signals:
     void urls_dropped(QList<QUrl> const&);
 
 private:
+    friend class SwipeNavigationController;
+
     // ^RemoteView
     virtual void show_context_menu(Menu&, Gfx::IntPoint widget_position) override;
     virtual Optional<ScreenRects> screen_rects() const override;
     virtual void update_zoom() override;
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) override;
+    virtual void finish_handling_mouse_event(Web::MouseEvent const&, Web::EventResult) override;
+
+    bool has_active_popup_or_picker() const;
+    void send_synthetic_wheel_gesture_end();
 
     Web::DevicePixelSize viewport_size() const;
 
@@ -265,7 +272,7 @@ private:
     Web::DevicePixelPoint node_picker_position_for(QSinglePointEvent const&) const;
 
     // The platform may report a phase of a wheel event's gesture that Qt does not pass on.
-    void enqueue_native_event(Web::MouseEvent::Type, QSinglePointEvent const& event, Optional<Web::ScrollGesturePhase> scroll_gesture_phase_the_platform_reports = {});
+    void enqueue_native_event(Web::MouseEvent::Type, QSinglePointEvent const& event, Optional<Web::ScrollGesturePhase> scroll_gesture_phase_the_platform_reports = {}, OwnPtr<Web::BrowserInputData> browser_data = {});
     void handle_pointer_leave();
 
     void enqueue_native_event(Web::DragEvent::Type, QDropEvent const& event);
@@ -368,6 +375,7 @@ private:
         Zooming,
     };
     NativeGestureState m_native_gesture_state { NativeGestureState::None };
+    OwnPtr<SwipeNavigationController> m_swipe_navigation;
 
 #ifdef AK_OS_MACOS
     NativeTextEditingBindings m_native_text_editing_bindings;

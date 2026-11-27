@@ -51,6 +51,7 @@
 #include <UI/Qt/PlatformColors.h>
 #include <UI/Qt/SelectDropdown.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SwipeNavigation.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
@@ -170,6 +171,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     setAcceptDrops(true);
 
     setFocusPolicy(Qt::FocusPolicy::StrongFocus);
+    m_swipe_navigation = make<SwipeNavigationController>(*this);
 
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
@@ -403,6 +405,9 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 
 WebContentView::~WebContentView()
 {
+    if (m_swipe_navigation)
+        m_swipe_navigation->cancel();
+
 #if defined(Q_OS_MACOS)
     // An assistive technology can still hold elements of this view's accessibility tree, which goes away with it.
     uninstall_accessibility(this);
@@ -1045,6 +1050,19 @@ void WebContentView::wheelEvent(QWheelEvent* event)
     if (m_screenshot_selection_overlay && !is_momentum_running_out)
         m_screenshot_selection_overlay->page_did_scroll();
 
+    auto enqueue_wheel = [&](QWheelEvent const& wheel_event, Optional<Web::ScrollGesturePhase> phase_override = {}) {
+        OwnPtr<Web::BrowserInputData> browser_data;
+        if (m_swipe_navigation) {
+            auto wheel_delta = wheel_delta_from_qt_event(wheel_event);
+            auto phase = phase_override.value_or(scroll_gesture_phase_from_qt_event(wheel_event));
+            if (m_swipe_navigation->intercept_wheel_event(wheel_event, wheel_delta.delta, wheel_delta.precision, phase, browser_data)) {
+                event->accept();
+                return;
+            }
+        }
+        enqueue_native_event(Web::MouseEvent::Type::MouseWheel, wheel_event, phase_override, AK::move(browser_data));
+    };
+
 #ifdef AK_OS_MACOS
     // Qt makes a second wheel event of some scroll events, with no delta and the phase and time of the first, whose
     // phase would read as an end of the gesture, or a beginning of another, in its own right.
@@ -1062,7 +1080,7 @@ void WebContentView::wheelEvent(QWheelEvent* event)
     auto momentum_transition = take_appkit_scroll_momentum_transition_for(*event);
     if (auto wheel_end = AK::exchange(m_wheel_end_awaiting_momentum, nullptr)) {
         if (momentum_transition != AppKitScrollMomentumTransition::Began)
-            enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *wheel_end);
+            enqueue_wheel(*wheel_end);
     }
     if (momentum_transition == AppKitScrollMomentumTransition::WillBegin) {
         m_wheel_end_awaiting_momentum.reset(event->clone());
@@ -1070,12 +1088,12 @@ void WebContentView::wheelEvent(QWheelEvent* event)
         return;
     }
     if (momentum_transition == AppKitScrollMomentumTransition::Began) {
-        enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *event, Web::ScrollGesturePhase::Momentum);
+        enqueue_wheel(*event, Web::ScrollGesturePhase::Momentum);
         return;
     }
 #endif
 
-    enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *event);
+    enqueue_wheel(*event);
 }
 
 void WebContentView::mouseDoubleClickEvent(QMouseEvent* event)
@@ -1970,6 +1988,8 @@ void WebContentView::resizeEvent(QResizeEvent* event)
         if (overlay)
             overlay->setGeometry(rect());
     }
+    if (m_swipe_navigation)
+        m_swipe_navigation->update_geometry();
 
 #ifdef LADYBIRD_QT_USE_RHI_WIDGET
     m_force_full_repaint = true;
@@ -2120,6 +2140,8 @@ void WebContentView::deregister_accessibility_interfaces()
 void WebContentView::hideEvent(QHideEvent* event)
 {
     WebContentViewBase::hideEvent(event);
+    if (m_swipe_navigation)
+        m_swipe_navigation->cancel();
     set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
@@ -2702,9 +2724,13 @@ bool WebContentView::handle_native_gesture_event(QNativeGestureEvent const& even
     switch (event.gestureType()) {
     case Qt::BeginNativeGesture:
         m_native_gesture_state = NativeGestureState::Began;
+        if (m_swipe_navigation)
+            m_swipe_navigation->handle_native_gesture(event);
         return true;
     case Qt::EndNativeGesture:
         m_native_gesture_state = NativeGestureState::None;
+        if (m_swipe_navigation)
+            m_swipe_navigation->handle_native_gesture(event);
         return true;
     case Qt::ZoomNativeGesture: {
         Web::PinchEvent pinch_event;
@@ -2718,12 +2744,56 @@ bool WebContentView::handle_native_gesture_event(QNativeGestureEvent const& even
         enqueue_input_event(AK::move(pinch_event));
         return true;
     }
+    case Qt::SwipeNativeGesture:
+    case Qt::PanNativeGesture:
+        return m_swipe_navigation && m_swipe_navigation->handle_native_gesture(event);
     default:
         return false;
     }
 }
 
-void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePointEvent const& event, Optional<Web::ScrollGesturePhase> scroll_gesture_phase_the_platform_reports)
+void WebContentView::finish_handling_mouse_event(Web::MouseEvent const& event, Web::EventResult result)
+{
+    if (m_swipe_navigation)
+        m_swipe_navigation->handle_finished_mouse_event(event, result);
+}
+
+bool WebContentView::has_active_popup_or_picker() const
+{
+    if (m_compositor_layer_picker.has_value())
+        return true;
+    if (m_select_dropdown && m_select_dropdown->isVisible())
+        return true;
+    if (m_context_menu && m_context_menu->isVisible())
+        return true;
+    return false;
+}
+
+void WebContentView::send_synthetic_wheel_gesture_end()
+{
+    auto local_position = mapFromGlobal(QCursor::pos());
+    auto global_position = QCursor::pos();
+    Web::DevicePixelPoint position = { local_position.x() * device_pixel_ratio(), local_position.y() * device_pixel_ratio() };
+    auto screen_position = Gfx::IntPoint { global_position.x() * device_pixel_ratio(), global_position.y() * device_pixel_ratio() };
+    enqueue_input_event(Web::MouseEvent {
+        Web::MouseEvent::Type::MouseWheel,
+        position,
+        screen_position.to_type<Web::DevicePixels>(),
+        Web::UIEvents::MouseButton::None,
+        Web::UIEvents::MouseButton::None,
+        Web::UIEvents::KeyModifier::Mod_None,
+        0,
+        0,
+        0,
+        0,
+        Web::WheelDeltaPrecision::Precise,
+        Web::ScrollGesturePhase::Ended,
+        0,
+        nullptr,
+    });
+}
+
+void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePointEvent const& event, Optional<Web::ScrollGesturePhase> scroll_gesture_phase_the_platform_reports, OwnPtr<Web::BrowserInputData> browser_data)
 {
     Web::DevicePixelPoint position = { event.position().x() * device_pixel_ratio(), event.position().y() * device_pixel_ratio() };
     auto screen_position = Gfx::IntPoint { event.globalPosition().x() * device_pixel_ratio(), event.globalPosition().y() * device_pixel_ratio() };
@@ -2756,7 +2826,7 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
         scroll_gesture_phase = scroll_gesture_phase_the_platform_reports.value_or(scroll_gesture_phase_from_qt_event(wheel_event));
     }
 
-    enqueue_input_event(Web::MouseEvent { type, position, screen_position.to_type<Web::DevicePixels>(), button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, m_click_count, nullptr });
+    enqueue_input_event(Web::MouseEvent { type, position, screen_position.to_type<Web::DevicePixels>(), button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, m_click_count, AK::move(browser_data) });
 }
 
 struct DragData : Web::BrowserInputData {

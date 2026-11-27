@@ -24,6 +24,7 @@
 #include <QWheelEvent>
 #include <QWidget>
 #include <QWindow>
+#include <UI/Qt/SwipeNavigationMac.h>
 #include <UI/Qt/WebContentView.h>
 #include <qpa/qplatformwindow_p.h>
 
@@ -449,6 +450,7 @@ public:
         auto* event = static_cast<NSEvent*>(message);
         follow_mouse_while_inactive(event);
         record_appkit_scroll_momentum_transition(event);
+        record_appkit_scroll_event_for_swipe(event);
 
         if (perform_force_click_look_up(event))
             return true;
