@@ -44,6 +44,7 @@ class SwipeNavigationController {
     AK_MAKE_NONMOVABLE(SwipeNavigationController);
 
 public:
+    AK_ALLOC_WITH_KMALLOC;
     explicit SwipeNavigationController(WebContentView&);
     ~SwipeNavigationController();
 

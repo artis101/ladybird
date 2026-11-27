@@ -57,6 +57,7 @@ struct SharedAppKitSwipeSession final : RefCounted<SharedAppKitSwipeSession> {
 };
 
 struct ActiveAppKitSwipeState {
+    AK_ALLOC_WITH_KMALLOC;
     RefPtr<SharedAppKitSwipeSession> active_session;
     CALayer* __strong indicator_layer { nil };
 };
@@ -270,7 +271,7 @@ void update_appkit_swipe_indicator_layer(QWidget& view, QRectF const& rect, QIma
     layer.hidden = NO;
 
     if (auto win_id = view.internalWinId())
-        reinterpret_cast<NSView*>(win_id).window.viewsNeedDisplay = YES;
+        ((__bridge NSView*)reinterpret_cast<void*>(win_id)).window.viewsNeedDisplay = YES;
 }
 
 void hide_appkit_swipe_indicator_layer(QWidget& view)
@@ -283,7 +284,7 @@ void hide_appkit_swipe_indicator_layer(QWidget& view)
     it->value->indicator_layer = nil;
 
     if (auto win_id = view.internalWinId())
-        reinterpret_cast<NSView*>(win_id).window.viewsNeedDisplay = YES;
+        ((__bridge NSView*)reinterpret_cast<void*>(win_id)).window.viewsNeedDisplay = YES;
 }
 
 }
