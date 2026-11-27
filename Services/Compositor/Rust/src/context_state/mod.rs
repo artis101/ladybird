@@ -68,6 +68,9 @@ pub struct TrackedScrollOperation {
 #[derive(Default)]
 pub struct ContextUpdateResult {
     pub accepted: bool,
+    /// Whether an unconsumed first wheel step reached the outer boundary without being kept by `overscroll-behavior`,
+    /// allowing browser overscroll navigation (such as trackpad back/forward swipes).
+    pub allows_overscroll_navigation: bool,
     pub frame_to_present: Option<PendingFrame>,
     pub should_request_rendering_update: bool,
     /// Whether a key event found nothing to scroll by the compositor's scroll range, which may lag behind the page's.
@@ -236,6 +239,7 @@ struct NodeScrollByWheelDelta {
 struct WheelGestureLatchAttempt {
     decision: InputRoutingDecision,
     latched_scroll_node_index: Option<SpatialNodeIndex>,
+    kept_by_overscroll_behavior: bool,
 }
 
 #[derive(Clone, Copy, Default)]

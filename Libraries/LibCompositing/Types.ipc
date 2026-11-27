@@ -203,6 +203,7 @@ struct Compositing::ScrollRequest {
 [RustDerive=Default]
 struct Compositing::WheelEventAnswer {
     bool performed_default_action;
+    bool allows_overscroll_navigation;
     Optional<Web::WheelGestureMark> wheel_gesture_mark;
     // The operation the event started, whose end the scroll updates of the context report.
     Optional<u64> operation_id;

@@ -3996,6 +3996,7 @@ void WebContentPage::did_request_webdriver_mouse_event(u64 request_id, Web::HTML
     event.screen_position.translate_by(offset);
     // Only the compositor sets these, on its way to WebContent.
     event.async_scroll_performed_default_action = false;
+    event.async_scroll_allows_overscroll_navigation = false;
     event.scrollbar_dragged_by_compositor = {};
     event.wheel_gesture_mark = {};
     auto on_handled = [page = NonnullRefPtr<WebContentPage>(*this), request_id]() {

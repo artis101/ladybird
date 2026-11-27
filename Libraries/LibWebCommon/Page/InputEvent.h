@@ -183,6 +183,7 @@ struct WEBCOMMON_API MouseEvent {
 
     OwnPtr<BrowserInputData> browser_data {};
     bool async_scroll_performed_default_action { false };
+    bool async_scroll_allows_overscroll_navigation { false };
     u64 id { 0 };
     Optional<Web::ScrollbarDraggedByCompositor> scrollbar_dragged_by_compositor {};
     PointerInputData pointer_data {};

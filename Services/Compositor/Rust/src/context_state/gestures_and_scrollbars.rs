@@ -83,10 +83,13 @@ impl ContextState {
             nested_context_regions,
             scroll_chain,
         );
+        let kept_by_overscroll_behavior = scroll_target.scroll_node_index_keeping_the_scroll.is_some()
+            || self.async_scroll_tree.viewport_keeps_scrolls_along_main_axis_of(delta);
         if scroll_target.is_blocked_by_a_region() {
             return WheelGestureLatchAttempt {
                 decision: input_routing_decision_for_first_wheel_step(scroll_target.outcome),
                 latched_scroll_node_index: None,
+                kept_by_overscroll_behavior,
             };
         }
         let mut scroll_node_index_to_latch = scroll_target.scroll_node_index;
@@ -111,6 +114,7 @@ impl ContextState {
             return WheelGestureLatchAttempt {
                 decision: input_routing_decision_for_first_wheel_step(scroll_target.outcome),
                 latched_scroll_node_index: None,
+                kept_by_overscroll_behavior,
             };
         };
         let node = self.async_scroll_tree.scroll_node_for_index(index);
@@ -120,6 +124,7 @@ impl ContextState {
         WheelGestureLatchAttempt {
             decision,
             latched_scroll_node_index: scroll_node_index_to_latch,
+            kept_by_overscroll_behavior,
         }
     }
 

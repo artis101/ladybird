@@ -141,6 +141,7 @@ impl CompositorCore {
         AppliedWheelStep {
             result: ContextUpdateResult {
                 accepted: result.accepted,
+                allows_overscroll_navigation: result.allows_overscroll_navigation,
                 routing_decision: result.routing_decision,
                 routed_scroller: if ids_are_of_reporting_process {
                     result.routed_scroller
@@ -513,6 +514,7 @@ impl CompositorCore {
             .input_trace_mut()
             .record_routing_of(event.id, &result);
         event.async_scroll_performed_default_action = self.apply_context_update_result(context_id, context, &result);
+        event.async_scroll_allows_overscroll_navigation = false;
         if !event.async_scroll_performed_default_action {
             context.borrow_mut().note_wheel_event_left_to_the_page(&event);
         }
@@ -528,6 +530,7 @@ impl CompositorCore {
         let tracked_scroll_operation = &applied_step.result.tracked_scroll_operation;
         WheelEventAnswer {
             performed_default_action: applied_step.result.accepted,
+            allows_overscroll_navigation: applied_step.result.allows_overscroll_navigation,
             wheel_gesture_mark,
             operation_id: tracked_scroll_operation
                 .as_ref()

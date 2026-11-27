@@ -193,6 +193,7 @@ impl ContextState {
         gesture_end.wheel_tick_120ths_y = 0.0;
         gesture_end.scroll_gesture_phase = ScrollGesturePhase::Ended;
         gesture_end.async_scroll_performed_default_action = false;
+        gesture_end.async_scroll_allows_overscroll_navigation = false;
         // The IDs of UI input events start at 1. Thus, ID 0 does not match a UI event.
         gesture_end.id = 0;
         self.reported_scroll_momentum_was_interrupted = true;
@@ -470,7 +471,32 @@ impl ContextState {
             .delta_in_css_pixels
             .scaled(self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
         let is_first_step_of_gesture = latched_scroll_node_index.is_none();
-        let found_nothing_to_scroll = |decision| result_of_step_that_finds_nothing_to_scroll(admission, decision);
+        let viewport_keeps_scrolls = self.async_scroll_tree.viewport_keeps_scrolls_along_main_axis_of(delta);
+        let found_nothing_to_scroll = |decision, kept_by_overscroll_behavior: bool| {
+            let there_is_nothing_to_scroll = matches!(
+                decision,
+                InputRoutingDecision::NoScrollTarget
+                    | InputRoutingDecision::NoScrollNode
+                    | InputRoutingDecision::GestureEndWithNothingToSnap
+            );
+            if admission == WheelStepAdmission::LetThroughByThePage && there_is_nothing_to_scroll {
+                let allows_overscroll_navigation = is_first_step_of_gesture
+                    && !delta.is_zero()
+                    && matches!(
+                        decision,
+                        InputRoutingDecision::NoScrollTarget | InputRoutingDecision::NoScrollNode
+                    )
+                    && !kept_by_overscroll_behavior
+                    && !viewport_keeps_scrolls;
+                return ContextUpdateResult {
+                    accepted: true,
+                    allows_overscroll_navigation,
+                    routing_decision: Some(decision),
+                    ..Default::default()
+                };
+            }
+            ContextUpdateResult::declined(decision)
+        };
         if is_first_step_of_gesture {
             let routing_refusal = self.wheel_gesture_routing.routing_refusal();
             // A page without scroll nodes still has a visual viewport to pan once it is zoomed in.
@@ -487,7 +513,7 @@ impl ContextState {
                 && !can_pan_zoomed_visual_viewport
             {
                 if decision == InputRoutingDecision::NoScrollNode {
-                    return found_nothing_to_scroll(decision);
+                    return found_nothing_to_scroll(decision, false);
                 }
                 return ContextUpdateResult::declined(decision);
             }
@@ -497,7 +523,7 @@ impl ContextState {
         if step.scroll_gesture_phase == ScrollGesturePhase::Ended && delta.is_zero() {
             let operation_id = self.snap_at_gesture_end(now);
             if operation_id.is_none() {
-                return found_nothing_to_scroll(InputRoutingDecision::GestureEndWithNothingToSnap);
+                return found_nothing_to_scroll(InputRoutingDecision::GestureEndWithNothingToSnap, false);
             }
             return ContextUpdateResult {
                 accepted: true,
@@ -543,6 +569,7 @@ impl ContextState {
         // A gesture is latched before its first step pans the visual viewport, so that the scroller it belongs to is known
         // for as long as the gesture only pans.
         let mut routing_decision = InputRoutingDecision::ContinuedLatch;
+        let mut kept_by_overscroll_behavior = false;
         if is_first_step_of_gesture {
             let latch_attempt = self.route_and_latch_wheel_gesture(
                 step.position,
@@ -556,11 +583,12 @@ impl ContextState {
             );
             latched_scroll_node_index = latch_attempt.latched_scroll_node_index;
             routing_decision = latch_attempt.decision;
+            kept_by_overscroll_behavior = latch_attempt.kept_by_overscroll_behavior;
         }
         // A zoomed page still pans its visual viewport by a gesture that no scroller takes.
         let Some(latched_scroll_node_index) = latched_scroll_node_index else {
             if self.pan_visual_viewport_by(delta).is_zero() {
-                return found_nothing_to_scroll(routing_decision);
+                return found_nothing_to_scroll(routing_decision, kept_by_overscroll_behavior);
             }
             return ContextUpdateResult {
                 accepted: true,
@@ -585,11 +613,16 @@ impl ContextState {
             VisualViewportPanning::BeforeScrolling,
             now,
         );
+        let scrolled_or_panned = outcome.viewport_rect_to_present.is_some() && !outcome.only_elastic_overscroll_changed;
+        let allows_overscroll_navigation = is_first_step_of_gesture
+            && routing_decision == InputRoutingDecision::LatchedOutermostScrollerToStretch
+            && !scrolled_or_panned
+            && !kept_by_overscroll_behavior;
         ContextUpdateResult {
             accepted: true,
+            allows_overscroll_navigation,
             frame_to_present: outcome.viewport_rect_to_present.map(PendingFrame::within),
-            should_request_rendering_update: outcome.viewport_rect_to_present.is_some()
-                && !outcome.only_elastic_overscroll_changed,
+            should_request_rendering_update: scrolled_or_panned,
             routing_decision: Some(routing_decision),
             routed_scroller: self.wheel_gesture_routing.latched_scroller(),
             tracked_scroll_operation: self.tracked_scroll_operation(step.operation_tracking, outcome.operation_id),

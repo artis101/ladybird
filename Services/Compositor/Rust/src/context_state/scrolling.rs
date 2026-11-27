@@ -1391,6 +1391,7 @@ mod tests {
                 scroll_gesture_phase: ScrollGesturePhase::None,
                 click_count: 1,
                 async_scroll_performed_default_action: false,
+                async_scroll_allows_overscroll_navigation: false,
                 id: 1,
                 scrollbar_dragged_by_compositor: None,
                 pointer_data: PointerInputData { properties: None },
@@ -1420,5 +1421,106 @@ mod tests {
             assert_eq!(pressed.routing_decision, Some(InputRoutingDecision::BeganScrollbarDrag));
             assert_eq!(pressed.scrollbar_dragged_by_compositor.is_some(), !scrolls_viewport);
         }
+    }
+
+    #[test]
+    fn horizontal_wheel_step_at_boundary_reports_overscroll_navigation_eligibility() {
+        let make_test = |can_scroll_horizontally: bool,
+                         chains_horizontally: bool,
+                         viewport_keeps_horizontal_scrolls: bool,
+                         elastic: bool| {
+            let mut test = WheelTest::new(AsyncScrollNodeKind::Viewport);
+            test.context.has_async_scrolling_state = true;
+            test.context.bound_presentation = Some(PresentationId(1));
+            test.context.elastic_overscroll_controller.set_enabled(elastic);
+            let scrolling_state = AsyncScrollingState {
+                document_id: Some(UniqueNodeId(1)),
+                viewport_keeps_horizontal_scrolls,
+                scroll_nodes: vec![AsyncScrollNode {
+                    scroll_node_index: test.node_index,
+                    stable_node_id: AsyncScrollNodeStableID {
+                        node_id: UniqueNodeId(1),
+                        kind: AsyncScrollNodeKind::Viewport,
+                        pseudo_element_type: 0,
+                    },
+                    parent_scroll_node_index: None,
+                    scrollport_rect: IntRect::new(0, 0, 100, 100),
+                    min_scroll_offset: FloatPoint::default(),
+                    max_scroll_offset: FloatPoint {
+                        x: if can_scroll_horizontally { 500.0 } else { 0.0 },
+                        y: 1000.0,
+                    },
+                    is_viewport: true,
+                    can_be_wheel_scrolled_horizontally: can_scroll_horizontally,
+                    can_be_wheel_scrolled_vertically: true,
+                    chains_scroll_to_ancestors_horizontally: chains_horizontally,
+                    chains_scroll_to_ancestors_vertically: true,
+                    shows_overscroll_effect_horizontally: true,
+                    shows_overscroll_effect_vertically: true,
+                }],
+                ..Default::default()
+            };
+            test.context
+                .wheel_gesture_routing
+                .did_install_scrolling_state(&scrolling_state);
+            test.context.async_scroll_tree.set_state(scrolling_state);
+            test.context.rebuild_wheel_hit_test_targets();
+            test
+        };
+
+        let make_step = |delta_x: f32| WheelStep {
+            position: FloatPoint { x: 50.0, y: 50.0 },
+            delta_in_css_pixels: FloatPoint { x: delta_x, y: 0.0 },
+            wheel_delta_precision: WheelDeltaPrecision::Precise,
+            scroll_gesture_phase: ScrollGesturePhase::Ongoing,
+            gesture_id: Some(1),
+            operation_tracking: AsyncScrollOperationTracking::No,
+        };
+        let now = MonotonicTime::from_nanoseconds(1_000_000_000);
+
+        // 1. No horizontal overflow and default overscroll-behavior-x: auto -> allows overscroll navigation.
+        let mut test = make_test(false, true, false, false);
+        let result = test
+            .context
+            .scroll_for_first_wheel_step_the_page_let_through(&make_step(-20.0), &[], now);
+        assert!(result.accepted);
+        assert!(result.allows_overscroll_navigation);
+
+        // 2. overscroll-behavior-x: contain/none blocks overscroll navigation even with no horizontal overflow.
+        let mut test = make_test(false, false, true, false);
+        let result = test
+            .context
+            .scroll_for_first_wheel_step_the_page_let_through(&make_step(-20.0), &[], now);
+        assert!(result.accepted);
+        assert!(!result.allows_overscroll_navigation);
+
+        // 3. Horizontally scrollable page at scrollX == 0 with macOS elastic overscroll: pulling past left edge
+        //    only stretches elastically (zero actual scroll), so overscroll navigation is allowed.
+        let mut test = make_test(true, true, false, true);
+        let result = test
+            .context
+            .scroll_for_first_wheel_step_the_page_let_through(&make_step(-20.0), &[], now);
+        assert!(result.accepted);
+        assert_eq!(
+            result.routing_decision,
+            Some(InputRoutingDecision::LatchedOutermostScrollerToStretch)
+        );
+        assert!(result.allows_overscroll_navigation);
+
+        // 4. Same elastic stretch at scrollX == 0, but overscroll-behavior-x: contain/none blocks overscroll navigation.
+        let mut test = make_test(true, false, true, true);
+        let result = test
+            .context
+            .scroll_for_first_wheel_step_the_page_let_through(&make_step(-20.0), &[], now);
+        assert!(result.accepted);
+        assert!(!result.allows_overscroll_navigation);
+
+        // 5. Horizontally scrollable page scrolling right into available overflow actually scrolls -> no swipe nav.
+        let mut test = make_test(true, true, false, true);
+        let result = test
+            .context
+            .scroll_for_first_wheel_step_the_page_let_through(&make_step(20.0), &[], now);
+        assert!(result.accepted);
+        assert!(!result.allows_overscroll_navigation);
     }
 }

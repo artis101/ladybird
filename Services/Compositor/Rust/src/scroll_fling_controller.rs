@@ -143,6 +143,7 @@ impl ScrollFlingController {
             scroll_gesture_phase: phase,
             click_count: 0,
             async_scroll_performed_default_action: false,
+            async_scroll_allows_overscroll_navigation: false,
             // The IDs of UI input events start at 1. Thus, ID 0 does not match a UI event.
             id: 0,
             scrollbar_dragged_by_compositor: None,

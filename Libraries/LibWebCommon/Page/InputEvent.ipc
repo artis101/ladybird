@@ -100,6 +100,7 @@ struct Web::MouseEvent {
     Web::ScrollGesturePhase scroll_gesture_phase;
     i32 click_count;
     bool async_scroll_performed_default_action;
+    bool async_scroll_allows_overscroll_navigation;
     u64 id;
     Optional<Web::ScrollbarDraggedByCompositor> scrollbar_dragged_by_compositor;
     Web::PointerInputData pointer_data;

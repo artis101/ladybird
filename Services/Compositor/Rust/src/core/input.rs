@@ -188,6 +188,7 @@ impl CompositorCore {
         context.borrow_mut().request_display_ticks_if_needed(now);
         if is_wheel_event {
             event.async_scroll_performed_default_action = handled;
+            event.async_scroll_allows_overscroll_navigation = handled && result.allows_overscroll_navigation;
             if !handled {
                 context.borrow_mut().note_wheel_event_left_to_the_page(&event);
             }
