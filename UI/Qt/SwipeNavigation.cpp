@@ -226,7 +226,7 @@ bool SwipeNavigationController::handle_native_gesture(QNativeGestureEvent const&
 {
     switch (event.gestureType()) {
     case Qt::SwipeNativeGesture: {
-        // Discrete swipe (e.g. macOS 3-finger swipe setting): 0 deg = right (Back), 180 deg = left (Forward).
+        // Discrete swipe (e.g. macOS 3-finger swipe setting): 0 deg = right (Forward), 180 deg = left (Back).
         if (!can_start_swipe() || event.modifiers() != Qt::NoModifier)
             return false;
 
@@ -236,9 +236,9 @@ bool SwipeNavigationController::handle_native_gesture(QNativeGestureEvent const&
 
         Optional<SwipeNavigationDirection> direction;
         if (angle < 45.0 || angle > 315.0)
-            direction = SwipeNavigationDirection::Back;
-        else if (angle > 135.0 && angle < 225.0)
             direction = SwipeNavigationDirection::Forward;
+        else if (angle > 135.0 && angle < 225.0)
+            direction = SwipeNavigationDirection::Back;
 
         if (!direction.has_value() || !can_navigate_in_direction(*direction))
             return false;
@@ -375,13 +375,6 @@ bool SwipeNavigationController::intercept_wheel_event(
         return false;
     }
 
-#ifdef AK_OS_MACOS
-    if (!appkit_swipe_tracking_from_scroll_events_enabled()) {
-        m_state = State::LockedOut;
-        return false;
-    }
-#endif
-
     bool const horizontally_dominant = AK::fabs(wheel_delta.x()) > AK::fabs(wheel_delta.y()) * HORIZONTAL_DOMINANCE_RATIO;
     if (!horizontally_dominant) {
         m_state = State::LockedOut;
@@ -440,7 +433,7 @@ void SwipeNavigationController::handle_finished_mouse_event(Web::MouseEvent cons
     m_view.send_synthetic_wheel_gesture_end();
 
 #ifdef AK_OS_MACOS
-    if (m_fingers_down && swipe_data->native_event_serial != 0) {
+    if (m_fingers_down && swipe_data->native_event_serial != 0 && appkit_swipe_tracking_from_scroll_events_enabled()) {
         stop_dismiss_animation();
         m_state = State::ActiveAppKit;
         m_did_commit_current_gesture = false;
